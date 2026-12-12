@@ -155,6 +155,89 @@ describe("feed partition", () => {
       typeFilter: "other",
     });
     expect(otherOnly.newEvents.map((e) => e.id)).toEqual(["fallback"]);
+
+    const allTypes = partitionFeedEvents({
+      events: [social, untypedOther, fallbackOther],
+      cardState: {},
+      passedIds: [],
+      typeFilter: "all",
+    });
+    expect(allTypes.newEvents.map((e) => e.id)).toEqual([
+      "social",
+      "untyped",
+      "fallback",
+    ]);
+  });
+
+  it("composes typeFilter with pending/accepted, selectedDate, and starred events", () => {
+    const day1 = new Date("2026-07-15T12:00:00.000Z");
+    const day1BuildersPending = makeEvent({
+      id: "b-pending",
+      startAt: "2026-07-15T18:00:00.000Z",
+      primaryType: "builders",
+      typeSource: "rules",
+    });
+    const day1BuildersAccepted = makeEvent({
+      id: "b-accepted",
+      startAt: "2026-07-15T19:00:00.000Z",
+      primaryType: "builders",
+      typeSource: "model",
+      viewerAccepted: true,
+    });
+    const day1SocialStarred = makeEvent({
+      id: "s-starred",
+      startAt: "2026-07-15T20:00:00.000Z",
+      primaryType: "social",
+      typeSource: "human",
+      viewerStarred: true,
+    });
+    const day2BuildersPending = makeEvent({
+      id: "b-day2",
+      startAt: "2026-07-16T18:00:00.000Z",
+      primaryType: "builders",
+      typeSource: "rules",
+    });
+
+    const events = [
+      day1BuildersPending,
+      day1BuildersAccepted,
+      day1SocialStarred,
+      day2BuildersPending,
+    ];
+
+    const buildersPendingDay1 = partitionFeedEvents({
+      events,
+      cardState: {},
+      passedIds: [],
+      selectedDate: day1,
+      filter: "pending",
+      typeFilter: "builders",
+    });
+    expect(buildersPendingDay1.starredEvents).toEqual([]);
+    expect(buildersPendingDay1.newEvents.map((e) => e.id)).toEqual(["b-pending"]);
+    expect(buildersPendingDay1.pastEvents).toEqual([]);
+
+    const buildersAcceptedDay1 = partitionFeedEvents({
+      events,
+      cardState: {},
+      passedIds: [],
+      selectedDate: day1,
+      filter: "accepted",
+      typeFilter: "builders",
+    });
+    expect(buildersAcceptedDay1.starredEvents).toEqual([]);
+    expect(buildersAcceptedDay1.newEvents).toEqual([]);
+    expect(buildersAcceptedDay1.pastEvents.map((e) => e.id)).toEqual(["b-accepted"]);
+
+    const socialDay1 = partitionFeedEvents({
+      events,
+      cardState: {},
+      passedIds: [],
+      selectedDate: day1,
+      filter: "pending",
+      typeFilter: "social",
+    });
+    expect(socialDay1.starredEvents.map((e) => e.id)).toEqual(["s-starred"]);
   });
 
   it("lifts starred events into their own section, out of new/past", () => {

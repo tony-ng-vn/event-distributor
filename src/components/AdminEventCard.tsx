@@ -117,19 +117,26 @@ export function AdminEventCard({
             </span>
             <select
               className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-              value={event.primaryType}
+              value={
+                event.typeSource === "untyped"
+                  ? "__untyped__"
+                  : event.primaryType
+              }
               disabled={typeUpdating}
               data-testid="admin-event-type-select"
               onChange={(e) => {
+                if (e.target.value === "__untyped__") return;
                 onTypeChange(e.target.value as EventTypeId);
               }}
             >
+              {event.typeSource === "untyped" ? (
+                <option value="__untyped__" disabled>
+                  Untyped (select to confirm)
+                </option>
+              ) : null}
               {EVENT_TYPE_IDS.map((id) => (
                 <option key={id} value={id}>
                   {eventTypeLabel(id)}
-                  {event.typeSource === "untyped" && id === event.primaryType
-                    ? " (pending)"
-                    : ""}
                 </option>
               ))}
             </select>

@@ -44,6 +44,10 @@ if (!baseUrl || !apiKey) {
   process.exit(1);
 }
 
+function normalizeUrl(url) {
+  return url.trim().replace(/\/+$/, "").toLowerCase();
+}
+
 const productionUrl =
   process.env.INSFORGE_PRODUCTION_URL ??
   "https://yy57ijjh.us-east.insforge.app";
@@ -72,7 +76,7 @@ const events = data ?? [];
 const payload = {
   dumpedAt: new Date().toISOString(),
   baseUrl,
-  isProductionTarget: baseUrl.replace(/\/$/, "") === productionUrl.replace(/\/$/, ""),
+  isProductionTarget: normalizeUrl(baseUrl) === normalizeUrl(productionUrl),
   count: events.length,
   events,
 };

@@ -11,6 +11,7 @@
  */
 
 import { createAdminClient } from "@insforge/sdk";
+import { classifyEventWithRules } from "../src/lib/event-type-rules.mjs";
 
 function argValue(flag, fallback) {
   const idx = process.argv.indexOf(flag);
@@ -28,48 +29,12 @@ if (!baseUrl || !apiKey) {
   process.exit(1);
 }
 
-const RULES = [
-  {
-    type: "builders",
-    pattern:
-      /\b(ai|llm|ml|hackathon|buildathon|builders?|demo\s*day|agents?|startup|founder|hack|codex|gtm|ship\s*night)\b/i,
-  },
-  {
-    type: "talks",
-    pattern:
-      /\b(workshop|talk|panel|lecture|fireside|office\s*hours|paper\s*discussion|seminar|conversation with)\b/i,
-  },
-  {
-    type: "sports",
-    pattern:
-      /\b(volley|tennis|paddle|run\s*club|yoga|fitness|athletic|hike|climb|gym|sports?|ping\s*pong)\b/i,
-  },
-  {
-    type: "arts",
-    pattern:
-      /\b(art|museum|sfmoma|gallery|music|concert|film|theater|theatre|comedy|creative)\b/i,
-  },
-  {
-    type: "social",
-    pattern:
-      /\b(hangout|vibes|mixer|social|party|nightlife|drinks|happy\s*hour|dinner|brunch|chai|coffee|cafe|poker|watch\s*party|board\s*games?)\b/i,
-  },
-];
-
-function classify(row) {
-  const text = [row.title, row.description, row.location, row.host_name]
-    .filter(Boolean)
-    .join("\n");
-  for (const rule of RULES) {
-    if (rule.pattern.test(text)) return rule.type;
-  }
-  return "other";
-}
-
 const db = createAdminClient({ baseUrl, apiKey });
 const { data, error } = await db.database
   .from("events")
-  .select("id, title, description, location, host_name, type_source, primary_type")
+  .select(
+    "id, title, description, location, host_name, is_online, type_source, primary_type",
+  )
   .eq("type_source", "untyped")
   .limit(Number.isFinite(limit) ? limit : 100);
 
@@ -83,18 +48,24 @@ console.log(`Untyped events: ${rows.length}`);
 
 let updated = 0;
 for (const row of rows) {
-  const primary = classify(row);
-  console.log(`- ${row.id}  [${primary}]  ${row.title}`);
+  const result = classifyEventWithRules({
+    title: row.title ?? "",
+    description: row.description ?? "",
+    location: row.location ?? "",
+    hostName: row.host_name ?? null,
+    isOnline: Boolean(row.is_online),
+  });
+  console.log(`- ${row.id}  [${result.primaryType}]  ${row.title}`);
   if (!apply) continue;
 
   const { error: updateError } = await db.database
     .from("events")
     .update({
-      primary_type: primary,
-      secondary_types: [],
-      type_confidence: 0.6,
-      type_source: primary === "other" ? "fallback" : "rules",
-      type_rationale: "backfill-event-types.mjs rules",
+      primary_type: result.primaryType,
+      secondary_types: result.secondaryTypes,
+      type_confidence: result.confidence,
+      type_source: result.source,
+      type_rationale: result.rationale,
       typed_at: new Date().toISOString(),
     })
     .eq("id", row.id)

@@ -84,6 +84,7 @@ export function FeedApp() {
   const [exitingEventIds, setExitingEventIds] = useState<Record<string, true>>({});
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Record<string, true>>({});
   const [pendingStarIds, setPendingStarIds] = useState<Record<string, true>>({});
+  const [pendingTypeIds, setPendingTypeIds] = useState<Record<string, true>>({});
 
   /** Load shared feed from API; merge server viewerAccepted into cardState. */
   const loadFeed = useCallback(async (options?: { silent?: boolean }): Promise<
@@ -676,6 +677,8 @@ export function FeedApp() {
 
   /** PATCH event type — admin override (type_source=human). */
   async function handleTypeChange(eventId: string, primaryType: EventTypeId) {
+    if (pendingTypeIds[eventId]) return;
+    setPendingTypeIds((prev) => ({ ...prev, [eventId]: true }));
     try {
       const response = await fetch(
         `/api/events/${encodeURIComponent(eventId)}/type`,
@@ -709,6 +712,12 @@ export function FeedApp() {
       }
     } catch (err) {
       setToast(err instanceof Error ? err.message : "Type update failed");
+    } finally {
+      setPendingTypeIds((prev) => {
+        const next = { ...prev };
+        delete next[eventId];
+        return next;
+      });
     }
   }
 
@@ -848,6 +857,7 @@ export function FeedApp() {
           key={event.id}
           event={event}
           isExiting={Boolean(exitingEventIds[event.id])}
+          typeUpdating={Boolean(pendingTypeIds[event.id])}
           onDelete={() => handleDelete(event.id)}
           onOpen={() => setDetailEvent(event)}
           onTypeChange={(primaryType) =>

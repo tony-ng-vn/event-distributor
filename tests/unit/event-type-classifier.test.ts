@@ -1,9 +1,14 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import * as dbModule from "@/lib/db";
+import { AdminEventCard } from "@/components/AdminEventCard";
 import {
   buildClassificationPrompt,
   classifyEventInput,
   classifyWithRules,
   parseModelClassification,
+  persistEventClassification,
   resolveClassifierMode,
   shouldSkipExistingTypeSource,
 } from "@/lib/event-type-classifier";
@@ -207,5 +212,90 @@ describe("event-type-classifier", () => {
     });
     expect(system).toContain("builders");
     expect(user).toContain("Title: Demo");
+  });
+
+  it("guards persistEventClassification against concurrent human overrides", async () => {
+    const neqMock = vi.fn(() => ({
+      select: vi.fn(async () => ({ data: [], error: null })),
+    }));
+    const fakeDb = {
+      database: {
+        from: vi.fn(() => ({
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              maybeSingle: vi.fn(async () => ({
+                data: { id: "evt-1", type_source: "untyped" },
+                error: null,
+              })),
+            })),
+          })),
+          update: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              neq: neqMock,
+              select: vi.fn(async () => ({ data: [{ id: "evt-1" }], error: null })),
+            })),
+          })),
+        })),
+      },
+    };
+
+    const spy = vi
+      .spyOn(dbModule, "getInsforgeAdmin")
+      .mockReturnValue(fakeDb as unknown as ReturnType<typeof dbModule.getInsforgeAdmin>);
+
+    try {
+      const persisted = await persistEventClassification("evt-1", {
+        primaryType: "builders",
+        secondaryTypes: [],
+        confidence: 0.8,
+        rationale: "test",
+        source: "rules",
+      });
+      expect(neqMock).toHaveBeenCalledWith("type_source", "human");
+      expect(persisted).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("lets admins confirm Other on an untyped event and disables select while updating", () => {
+    const markup = renderToStaticMarkup(
+      createElement(AdminEventCard, {
+        event: {
+          id: "evt-untyped",
+          lumaUrl: "https://lu.ma/evt-untyped",
+          title: "Mystery Hangout",
+          description: "",
+          coverImageUrl: null,
+          startAt: "2026-07-15T18:00:00.000Z",
+          endAt: "2026-07-15T20:00:00.000Z",
+          location: "SF",
+          isOnline: false,
+          meetingUrl: null,
+          hostName: null,
+          hostAvatarUrl: null,
+          createdAt: "2026-07-01T12:00:00.000Z",
+          acceptCount: 0,
+          attendees: [],
+          passCount: 0,
+          passAttendees: [],
+          viewerAccepted: false,
+          viewerPassed: false,
+          viewerStarred: false,
+          primaryType: "other",
+          secondaryTypes: [],
+          typeSource: "untyped",
+          addedBy: null,
+        },
+        typeUpdating: true,
+        onDelete: () => undefined,
+        onOpen: () => undefined,
+        onTypeChange: () => undefined,
+      }),
+    );
+
+    expect(markup).toContain('value="__untyped__"');
+    expect(markup).toContain("Untyped (select to confirm)");
+    expect(markup).toContain("disabled");
   });
 });

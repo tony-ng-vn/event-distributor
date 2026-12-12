@@ -10,6 +10,7 @@
  * Never throws to callers of scheduleClassifyEvent — soft-fail only.
  */
 import { getInsforgeAdmin } from "@/lib/db";
+import { classifyEventWithRules } from "@/lib/event-type-rules.mjs";
 import {
   EVENT_TYPE_IDS,
   isEventTypeId,
@@ -54,40 +55,7 @@ export type ClassifyDeps = {
   now?: () => Date;
 };
 
-type RuleHit = { type: EventTypeId; weight: number };
 
-const RULES: Array<{ type: EventTypeId; pattern: RegExp; weight: number }> = [
-  {
-    type: "builders",
-    pattern:
-      /\b(ai|llm|ml|hackathon|buildathon|builders?|demo\s*day|agents?|startup|founder|hack|codex|gtm|ship\s*night)\b/i,
-    weight: 3,
-  },
-  {
-    type: "talks",
-    pattern:
-      /\b(workshop|talk|panel|lecture|fireside|office\s*hours|paper\s*discussion|seminar|conversation with)\b/i,
-    weight: 3,
-  },
-  {
-    type: "sports",
-    pattern:
-      /\b(volley|tennis|paddle|run\s*club|yoga|fitness|athletic|hike|climb|gym|sports?|ping\s*pong)\b/i,
-    weight: 3,
-  },
-  {
-    type: "arts",
-    pattern:
-      /\b(art|museum|sfmoma|gallery|music|concert|film|theater|theatre|comedy|creative)\b/i,
-    weight: 3,
-  },
-  {
-    type: "social",
-    pattern:
-      /\b(hangout|vibes|mixer|social|party|nightlife|drinks|happy\s*hour|dinner|brunch|chai|coffee|cafe|poker|watch\s*party|board\s*games?)\b/i,
-    weight: 2,
-  },
-];
 
 export function resolveClassifierMode(
   raw: string | undefined = process.env.EVENT_TYPE_CLASSIFIER,
@@ -110,55 +78,19 @@ function resolveMinConfidence(raw?: string): number {
   return DEFAULT_MIN_CONFIDENCE;
 }
 
-function packetText(input: EventTypeInput): string {
-  return [
-    input.title,
-    input.description,
-    input.location,
-    input.hostName ?? "",
-    input.isOnline ? "online" : "in-person",
-  ]
-    .join("\n")
-    .toLowerCase();
-}
-
 /** Keyword heuristic — used for rules/mock and as LLM hints. */
 export function classifyWithRules(input: EventTypeInput): ClassificationResult {
-  const text = packetText(input);
-  const scores = new Map<EventTypeId, number>();
-
-  for (const rule of RULES) {
-    if (rule.pattern.test(text)) {
-      scores.set(rule.type, (scores.get(rule.type) ?? 0) + rule.weight);
-    }
-  }
-
-  const ranked: RuleHit[] = [...scores.entries()]
-    .map(([type, weight]) => ({ type, weight }))
-    .sort((a, b) => b.weight - a.weight);
-
-  if (ranked.length === 0) {
-    return {
-      primaryType: "other",
-      secondaryTypes: [],
-      confidence: 0.4,
-      rationale: "No keyword rule matched",
-      source: "rules",
-    };
-  }
-
-  const primary = ranked[0]!;
-  const secondaryTypes = ranked
-    .slice(1)
-    .filter((hit) => hit.weight >= primary.weight - 1)
-    .map((hit) => hit.type)
-    .slice(0, 2);
+  const raw = classifyEventWithRules(input);
+  const primaryType = parseEventTypeId(raw.primaryType) ?? "other";
+  const secondaryTypes = raw.secondaryTypes
+    .map((id) => parseEventTypeId(id))
+    .filter((id): id is EventTypeId => id !== null && id !== primaryType);
 
   return {
-    primaryType: primary.type,
+    primaryType,
     secondaryTypes,
-    confidence: Math.min(0.85, 0.5 + primary.weight * 0.1),
-    rationale: `Matched rules favoring ${primary.type}`,
+    confidence: raw.confidence,
+    rationale: raw.rationale,
     source: "rules",
   };
 }
@@ -355,7 +287,7 @@ export async function persistEventClassification(
     return false;
   }
 
-  const { error } = await db.database
+  let updateQuery = db.database
     .from("events")
     .update({
       primary_type: result.primaryType,
@@ -367,8 +299,14 @@ export async function persistEventClassification(
     })
     .eq("id", eventId);
 
+  if (!options.force) {
+    updateQuery = updateQuery.neq("type_source", "human");
+  }
+
+  const { data: updatedRows, error } = await updateQuery.select("id");
+
   if (error) throw new Error(error.message);
-  return true;
+  return Array.isArray(updatedRows) ? updatedRows.length > 0 : true;
 }
 
 /** Load event fields, classify, persist. No-op when mode=off. */
@@ -415,8 +353,10 @@ export async function classifyAndPersistEvent(
   );
 
   if (!result) return null;
-  await persistEventClassification(eventId, result, { now: deps.now });
-  return result;
+  const persisted = await persistEventClassification(eventId, result, {
+    now: deps.now,
+  });
+  return persisted ? result : null;
 }
 
 /** Admin override — always type_source=human. */
