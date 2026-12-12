@@ -25,6 +25,9 @@ const EVENT: FeedEvent = {
   viewerAccepted: false,
   viewerPassed: false,
   viewerStarred: false,
+  primaryType: "social",
+  secondaryTypes: [],
+  typeSource: "rules",
   addedBy: null,
 };
 
@@ -69,6 +72,23 @@ describe("EventFeedCard", () => {
     const markup = render({ starred: true, onStar: () => undefined });
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain('aria-label="Unstar Chai Night"');
+  });
+
+  it("shows a type label when the event is classified", () => {
+    const markup = render({ status: "pending" });
+    expect(markup).toContain('data-testid="event-type-label"');
+    expect(markup).toContain("Social");
+  });
+
+  it("hides the type label while the event is untyped", () => {
+    const markup = render({
+      event: {
+        ...EVENT,
+        primaryType: "other",
+        typeSource: "untyped",
+      },
+    });
+    expect(markup).not.toContain('data-testid="event-type-label"');
   });
 
   it("shows a Live badge for an in-progress event", () => {
