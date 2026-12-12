@@ -5,9 +5,9 @@ Add an entry when a PR merges. Newest first.
 Format: `## vX.Y.Z` heading, date below it, one `**Category**` subheading per area touched, plain-language bullets, then `---` before the older entry.
 Categories: Feed, Events API, Notifications, Auth, Infrastructure, Docs (see AGENTS.md).
 
-## v0.7.0
+## v0.9.0
 
-2026-07-11
+2026-12-11
 
 **Feed**
 
@@ -28,6 +28,42 @@ Categories: Feed, Events API, Notifications, Auth, Infrastructure, Docs (see AGE
 - PRD and research notes for event-type filtering (#46).
 
 ---
+
+## v0.8.0
+
+2026-07-20
+
+**Feed**
+
+- Once an event ends it disappears from the shared feed right away, matching how Luma retires finished events. You can still open it if you have the direct link.
+- Events that are happening right now show a small "Live" badge, so an event that has started but not yet ended stays visible and easy to spot.
+
+**Events API**
+
+- The feed now hides any event that has ended or been archived, while every other view (admin, leaderboard counts, ingest) keeps seeing all events so history and per-user event totals stay intact.
+- Added a daily housekeeping job that stamps ended events as archived. Archiving is reversible and preserves records, unlike deleting.
+
+**Infrastructure**
+
+- Added a daily scheduled task (Vercel cron) that runs the archive job around midnight US Pacific. It is protected by a shared secret so only the scheduler can trigger it.
+
+---
+
+## v0.7.0
+
+2026-07-20
+
+**Feed**
+
+- Added a "Sync" button to the front-page header so a signed-in member can pull their latest Luma calendar events on demand, without going to Settings first. The button shows a "Syncing..." state while it runs and reports the result ("Added N" or "You're up to date"), announced to screen readers.
+
+**Events API**
+
+- Calendar sync now only ingests events from now forward: upcoming and currently-live events are kept, while events that already ended are skipped. Previously sync pulled events for up to six hours after they ended, which added stale past events to the shared feed.
+
+---
+
+## v0.6.3
 
 2026-07-10
 
